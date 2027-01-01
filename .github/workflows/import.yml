@@ -1,0 +1,37 @@
+name: Import uploaded Git bundle
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/import.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify and restore exact uploaded tree
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git ls-files 'import-part-*' | wc -l)" -eq 13
+          cat import-part-{00..12} > "$RUNNER_TEMP/import.bundle"
+          echo 'f5f0b63e181740da50a197e27983590d905470fdde801a969fd46cb486437f5d  '"$RUNNER_TEMP/import.bundle" | sha256sum -c -
+          git bundle verify "$RUNNER_TEMP/import.bundle"
+          git fetch "$RUNNER_TEMP/import.bundle" refs/heads/main:refs/heads/imported
+          expected=b5c7b3353f735f47425ed115e2f5c8b4541be8c9
+          test "$(git rev-parse imported)" = "$expected"
+          test "$(git ls-tree -r --name-only imported | wc -l)" -eq 2152
+          git show HEAD:.github/workflows/import.yml > "$RUNNER_TEMP/import.yml"
+          git read-tree --reset -u imported
+          test "$(git write-tree)" = "$(git rev-parse imported^{tree})"
+          mkdir -p .github/workflows
+          cp "$RUNNER_TEMP/import.yml" .github/workflows/import.yml
+          git add -f .github/workflows/import.yml
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Restore all 2152 original archive files'
+          git push origin HEAD:main
